@@ -48,6 +48,16 @@ gallery-ec2와 비교하면 core의 계층 구성이 다음과 같이 다르다.
 
 `.github/workflows/` 의 인프라 워크플로 두 개도 gallery-ec2와 같다(동시 실행 그룹 이름만 `gallery-eks-*`). `infra/core/**` 가 변경되는 PR에서 plan을 게시하고, 병합되면 배포한다. 이 단계에서는 인프라 코드를 변경하지 않으므로 워크플로가 실행되지 않는다. 인프라 구성을 직접 확인하기 위해 로컬에서 apply하고, 실습이 끝나면 삭제한다. 워크플로로 인프라를 배포하는 것은 02-ci부터다.
 
+> ⚠️ **워크플로가 의도하지 않게 실행되는 경우:** deploy 워크플로는 `infra/core/**` 가 포함된 커밋이 main에 push되면 실행된다. 본인 저장소를 새로 생성하고 main을 처음 push하면 `infra/core/**` 전체가 새로 추가되는 것이므로 deploy가 실행될 수 있다. 이때 저장소 Secret `AWS_IAMROLE_ARN` 이 아직 없으면 OIDC 인증 단계에서 실패하고 리소스는 생성되지 않는다. Secret이 이미 등록되어 있으면 dev 인프라가 배포되고, prod 승인자가 지정되지 않았다면 prod까지 배포된다.
+>
+> 그래서 01-base에서는 다음을 지킨다.
+>
+> - **Secret은 02-ci에서 등록한다.** 01-base는 로컬 apply로만 진행한다.
+> - **main에 `infra/core/**` 변경을 직접 push하지 않는다.** 인프라 변경은 02-ci부터 작업 브랜치 → PR → 병합으로만 반영한다.
+> - **로컬 apply와 워크플로를 동시에 실행하지 않는다.** 두 실행이 같은 state(`eks/core/dev`)를 사용한다. state 잠금(`use_lockfile`)이 동시 변경을 차단하지만, 한쪽이 대기하거나 실패한다.
+>
+> 이미 Secret을 등록한 저장소라면 Actions 탭에서 `infra/core deploy` 워크플로를 **Disable workflow** 로 비활성화한 뒤 push하고, 02-ci에서 다시 활성화한다.
+
 ## 2. 인프라 코드 읽기
 
 ### 루트: 계층 연결

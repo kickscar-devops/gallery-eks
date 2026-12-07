@@ -42,6 +42,8 @@ $ git push origin main
 
 그다음 본인 AWS 계정에 bootstrap · global을 생성하고, 저장소의 placeholder(버킷 이름, GitHub 계정, IAM 주체)를 본인 값으로 변경한다. 절차는 gallery-ec2 README의 배포 순서를 따른다.
 
+저장소를 처음 push하면 인프라 deploy 워크플로가 실행될 수 있다. 저장소 Secret은 02-ci에서 등록하므로 이때는 인증 단계에서 실패하고 리소스는 생성되지 않는다. 자세한 내용은 [01-base](01-base.md)의 워크플로 주의 사항을 참고한다.
+
 ### 단계 진행
 
 ```bash
