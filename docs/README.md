@@ -19,7 +19,7 @@ Gallery 서비스를 코드로 EKS에 배포하고, CI/CD와 클라우드 네이
 | 문서 | 시작 태그 | 완료 태그 | 내용 | Cloud Native 참고 |
 |------|------|------|------|------|
 | [01-base](01-base.md) | — | `base` | 출발점: VPC · EKS Auto Mode 인프라, Gallery 첫 배포 | 관리형 클러스터, 외부 노출 |
-| 02-ci | `base` | `ci` | ECR과 이미지 빌드 CI | 지속적 통합 |
+| [02-ci](02-ci.md) | `base` | `ci` | ECR과 이미지 빌드 CI | 지속적 통합 |
 | 03-gitops | `ci` | `gitops` | Argo CD로 배포 | GitOps |
 | 04-stateless | `gitops` | `stateless` | S3 · RDS · Secrets Manager로 무상태 전환 | 상태의 외부화 |
 
