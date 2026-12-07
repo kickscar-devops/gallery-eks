@@ -1,3 +1,8 @@
+module "workload" {
+  source    = "./modules/workload"
+  namespace = local.namespace
+}
+
 module "platform" {
   source    = "./modules/platform"
   namespace = local.namespace

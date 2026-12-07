@@ -1,0 +1,66 @@
+name: app build
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths: ["app/**", ".github/workflows/app.build.yml"]
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/app.build.yml"]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: "ap-northeast-2"
+  ECR_REPOSITORY: "tf-core-gallery-eks-dev-ecr-app"
+  APP_DIR: "app"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    # PR에서는 빌드만 검증하고, main에 병합되면 빌드한 이미지를 ECR에 push한다
+    env:
+      PUSH: ${{ github.event_name != 'pull_request' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Configure AWS Credentials (OIDC)
+        if: env.PUSH == 'true'
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_IAMROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to ECR
+        id: ecr
+        if: env.PUSH == 'true'
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # 태그: 커밋 SHA 7자리, 레이블: OCI 표준(revision · source · created)
+      - name: Image Metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.ecr.outputs.registry || 'local' }}/${{ env.ECR_REPOSITORY }}
+          tags: type=sha,prefix=,format=short
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and Push
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ env.APP_DIR }}
+          push: ${{ env.PUSH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
