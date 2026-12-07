@@ -4,14 +4,13 @@
 
 | 항목 | 내용 |
 |------|------|
-| 태그 | `base` |
 | 생성하는 리소스 | VPC · 서브넷 4 · NAT 게이트웨이, EKS 클러스터 · IAM 역할 2, (배포 후) Auto Mode 노드 · ALB · EBS 볼륨 2 |
 | 소요 시간 | 인프라 생성 약 12분, Gallery 배포 · ALB 준비 약 5분, 삭제 약 4분 |
 | Cloud Native 참고 | 관리형 플랫폼의 책임 경계 · 실습 클러스터의 생성과 정리 · 외부 노출 · [실습] Gallery: EKS 첫 배포 |
 
 ## 목표
 
-- 저장소 구성(`app/` · `k8s/` · `infra/`)과 Terraform 계층(network → platform)을 읽는다
+- 저장소 구성(`app/` · `k8s/` · `infra/` · `.github/`)과 Terraform 계층(network → platform)을 읽는다
 - EKS Auto Mode 클러스터를 코드로 생성하고 kubectl로 접속한다
 - Kubernetes Core 최종 Gallery를 EKS에 배포하고, ALB 주소로 업로드까지 확인한다
 - 배포한 리소스를 순서대로 삭제한다
@@ -22,6 +21,9 @@
 
 ```text
 gallery-eks/
+├── .github/workflows/
+│   ├── infra.core.review.yml PR: 코드 검사 + dev · prod plan  (gallery-ec2와 같음)
+│   └── infra.core.deploy.yml 병합: dev apply → 승인 → prod apply
 ├── app/                      Gallery 소스(Spring Boot) + Dockerfile
 ├── k8s/                      Gallery 매니페스트
 ├── infra/
@@ -43,6 +45,18 @@ gallery-ec2와 비교하면 core의 계층 구성이 다음과 같이 다르다.
 | network | VPC, 공용 2 · 사설 4(앱 2 · DB 2), NAT 1 | VPC, 공용 2 · 사설 2, NAT 1, 로드밸런서용 서브넷 태그 |
 | platform | ALB · RDS · S3 | EKS 클러스터(Auto Mode) |
 | workload | Launch Template · Auto Scaling Group | 없음. 워크로드는 `k8s/` 매니페스트가 담당한다 |
+
+`.github/workflows/` 의 인프라 워크플로 두 개도 gallery-ec2와 같다(동시 실행 그룹 이름만 `gallery-eks-*`). `infra/core/**` 가 변경되는 PR에서 plan을 게시하고, 병합되면 배포한다. 이 단계에서는 인프라 코드를 변경하지 않으므로 워크플로가 실행되지 않는다. 인프라 구성을 직접 확인하기 위해 로컬에서 apply하고, 실습이 끝나면 삭제한다. 워크플로로 인프라를 배포하는 것은 02-ci부터다.
+
+> ⚠️ **워크플로가 의도하지 않게 실행되는 경우:** deploy 워크플로는 `infra/core/**` 가 포함된 커밋이 main에 push되면 실행된다. 본인 저장소를 새로 생성하고 main을 처음 push하면 `infra/core/**` 전체가 새로 추가되는 것이므로 deploy가 실행될 수 있다. 이때 저장소 Secret `AWS_IAMROLE_ARN` 이 아직 없으면 OIDC 인증 단계에서 실패하고 리소스는 생성되지 않는다. Secret이 이미 등록되어 있으면 dev 인프라가 배포되고, prod 승인자가 지정되지 않았다면 prod까지 배포된다.
+>
+> 그래서 01-base에서는 다음을 지킨다.
+>
+> - **Secret은 02-ci에서 등록한다.** 01-base는 로컬 apply로만 진행한다.
+> - **main에 `infra/core/**` 변경을 직접 push하지 않는다.** 인프라 변경은 02-ci부터 작업 브랜치 → PR → 병합으로만 반영한다.
+> - **로컬 apply와 워크플로를 동시에 실행하지 않는다.** 두 실행이 같은 state(`eks/core/dev`)를 사용한다. state 잠금(`use_lockfile`)이 동시 변경을 차단하지만, 한쪽이 대기하거나 실패한다.
+>
+> 이미 Secret을 등록한 저장소라면 Actions 탭에서 `infra/core deploy` 워크플로를 **Disable workflow** 로 비활성화한 뒤 push하고, 02-ci에서 다시 활성화한다.
 
 ## 2. 인프라 코드 읽기
 
