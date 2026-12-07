@@ -1,0 +1,142 @@
+name: infra/core review
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize]
+    paths:
+      - "infra/core/**"
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+env:
+  TF_VERSION: "1.17.2"
+  AWS_REGION: "ap-northeast-2"
+  WORKING_DIR: "infra/core"
+
+jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+        
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Format Check
+        working-directory: ${{ env.WORKING_DIR }}  
+        run: terraform fmt -check -recursive
+
+      - name: Init (backend=false)
+        working-directory: ${{ env.WORKING_DIR }}  
+        run: terraform init -backend=false
+
+      - name: Validate
+        working-directory: ${{ env.WORKING_DIR }}  
+        run: terraform validate
+
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@v6
+      
+      - name: Run TFLint
+        working-directory: ${{ env.WORKING_DIR }} 
+        env:
+          GITHUB_TOKEN: ${{ github.token }}         
+        run: |
+          tflint --init
+          tflint --recursive --config "$(pwd)/.tflint.hcl"
+
+      # - name: Security Scan
+      #   uses: aquasecurity/tfsec-action@v1.0.3
+      #   with:
+      #     working_directory: ${{ env.WORKING_DIR }}
+      #     soft_fail: true
+      #     github_token: ${{ github.token }}
+      - name: Security Scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: ${{ env.WORKING_DIR }}
+          version: v0.77.0
+          severity: MEDIUM,HIGH,CRITICAL
+          exit-code: "0"
+
+  plan:
+    needs: quality-gate
+
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        env: [dev, prod]    
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_IAMROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          
+      - name: Terraform Init
+        working-directory: ${{ env.WORKING_DIR }}
+        run: terraform init -input=false -backend-config="env.${{ matrix.env }}.backend.hcl"
+
+      - name: Terraform Plan
+        id: plan
+        working-directory: ${{ env.WORKING_DIR }}
+        run: terraform plan -input=false -var-file="env.${{ matrix.env }}.tfvars" -lock=false -no-color
+
+      - name: Post Plan to PR
+        uses: actions/github-script@v9
+        env:
+          PLAN: ${{ steps.plan.outputs.stdout }}
+          ENV_NAME: ${{ matrix.env }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const title = `#### Terraform Plan (${process.env.ENV_NAME})`;
+            const output = `${title}
+            \`\`\`
+            ${process.env.PLAN}
+            \`\`\`
+            *Triggered by @${context.actor}*`;
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const botComment = comments.find(c =>
+              c.user.type === 'Bot' && c.body.startsWith(title)
+            );
+
+            if (botComment) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: botComment.id,
+                body: output
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: output
+              });
+            }

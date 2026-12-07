@@ -15,6 +15,7 @@ Gallery 서비스를 EKS에 배포하는 저장소다. 인프라는 Terraform으
 | 1 | `infra/core`: network(VPC) + platform(EKS Auto Mode) | 완료 |
 | 2 | `infra/bootstrap` · `infra/global`: state 버킷, CI 역할 (gallery-ec2와 공용) | 완료 |
 | 3 | `app/` · `k8s/`: 애플리케이션 소스(gallery-ec2와 같음)와 매니페스트(Kubernetes Core 최종 Gallery, EKS용) | 완료 |
+| 3+ | `.github/workflows/infra.core.*`: 인프라 review · deploy 워크플로(gallery-ec2와 같음) | 완료 |
 | 4 | ECR + 이미지 빌드 CI | 예정 |
 | 5 | Argo CD 배포 | 예정 |
 
@@ -24,6 +25,7 @@ Gallery 서비스를 EKS에 배포하는 저장소다. 인프라는 Terraform으
 
 ```text
 gallery-eks/
+├── .github/workflows/                 인프라 review · deploy 워크플로 (gallery-ec2와 같음)
 ├── app/                               Gallery 애플리케이션 소스(Spring Boot) + Dockerfile
 ├── k8s/                               Gallery 매니페스트 (Kubernetes Core 최종본의 EKS 변형)
 ├── docs/                              단계별 핸즈온 문서
