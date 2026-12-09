@@ -185,7 +185,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const title = `#### ArgoCD Plan (${process.env.ENV_NAME})`;
+            const title = `#### Terraform Plan (${process.env.ENV_NAME})`;
             const output = `${title}
             \`\`\`
             ${process.env.PLAN}
