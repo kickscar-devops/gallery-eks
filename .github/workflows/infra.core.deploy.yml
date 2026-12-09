@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "infra/core/**"
+      - "infra/bootstrap-argocd/**"
   workflow_dispatch:
 
 permissions:
@@ -19,6 +20,7 @@ env:
   TF_VERSION: "1.17.2"
   AWS_REGION: "ap-northeast-2"  
   WORKING_DIR: "infra/core"
+  ARGOCD_DIR: "infra/bootstrap-argocd"
 
 jobs:
   apply-dev:
@@ -53,6 +55,15 @@ jobs:
         working-directory: ${{ env.WORKING_DIR }}
         run: terraform apply -input=false -var-file="env.dev.tfvars" -auto-approve
 
+      # 클러스터가 준비된 뒤 Argo CD와 root Application을 설치한다
+      - name: Argo CD Init
+        working-directory: ${{ env.ARGOCD_DIR }}
+        run: terraform init -input=false -backend-config="env.dev.backend.hcl"
+
+      - name: Argo CD Apply
+        working-directory: ${{ env.ARGOCD_DIR }}
+        run: terraform apply -input=false -var-file="env.dev.tfvars" -auto-approve
+
   apply-prod:
     needs: apply-dev
 
@@ -85,4 +96,13 @@ jobs:
 
       - name: Terraform Apply
         working-directory: ${{ env.WORKING_DIR }}
+        run: terraform apply -input=false -var-file="env.prod.tfvars" -auto-approve
+
+      # 클러스터가 준비된 뒤 Argo CD와 root Application을 설치한다
+      - name: Argo CD Init
+        working-directory: ${{ env.ARGOCD_DIR }}
+        run: terraform init -input=false -backend-config="env.prod.backend.hcl"
+
+      - name: Argo CD Apply
+        working-directory: ${{ env.ARGOCD_DIR }}
         run: terraform apply -input=false -var-file="env.prod.tfvars" -auto-approve

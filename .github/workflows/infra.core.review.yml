@@ -6,6 +6,7 @@ on:
     types: [opened, synchronize]
     paths:
       - "infra/core/**"
+      - "infra/bootstrap-argocd/**"
 
 permissions:
   id-token: write
@@ -16,6 +17,7 @@ env:
   TF_VERSION: "1.17.2"
   AWS_REGION: "ap-northeast-2"
   WORKING_DIR: "infra/core"
+  ARGOCD_DIR: "infra/bootstrap-argocd"
 
 jobs:
   quality-gate:
@@ -53,6 +55,18 @@ jobs:
         run: |
           tflint --init
           tflint --recursive --config "$(pwd)/.tflint.hcl"
+
+      - name: Argo CD Check
+        working-directory: ${{ env.ARGOCD_DIR }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+          tflint --init
+          tflint --config "$(pwd)/.tflint.hcl"
+
 
       # - name: Security Scan
       #   uses: aquasecurity/tfsec-action@v1.0.3
@@ -111,6 +125,67 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const title = `#### Terraform Plan (${process.env.ENV_NAME})`;
+            const output = `${title}
+            \`\`\`
+            ${process.env.PLAN}
+            \`\`\`
+            *Triggered by @${context.actor}*`;
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const botComment = comments.find(c =>
+              c.user.type === 'Bot' && c.body.startsWith(title)
+            );
+
+            if (botComment) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: botComment.id,
+                body: output
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: output
+              });
+            }
+
+      # bootstrap-argocd는 클러스터가 있어야 plan할 수 있다. 아직 배포하지 않은 환경은 건너뛴다
+      - name: Check Cluster
+        id: cluster
+        run: |
+          if aws eks describe-cluster --name "tf-core-gallery-eks-${{ matrix.env }}-eks-main" > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Argo CD Init
+        if: steps.cluster.outputs.exists == 'true'
+        working-directory: ${{ env.ARGOCD_DIR }}
+        run: terraform init -input=false -backend-config="env.${{ matrix.env }}.backend.hcl"
+
+      - name: Argo CD Plan
+        id: argocd
+        if: steps.cluster.outputs.exists == 'true'
+        working-directory: ${{ env.ARGOCD_DIR }}
+        run: terraform plan -input=false -var-file="env.${{ matrix.env }}.tfvars" -lock=false -no-color
+
+      - name: Post Argo CD Plan to PR
+        if: steps.cluster.outputs.exists == 'true'
+        uses: actions/github-script@v9
+        env:
+          PLAN: ${{ steps.argocd.outputs.stdout }}
+          ENV_NAME: bootstrap-argocd ${{ matrix.env }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const title = `#### ArgoCD Plan (${process.env.ENV_NAME})`;
             const output = `${title}
             \`\`\`
             ${process.env.PLAN}
