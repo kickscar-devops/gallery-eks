@@ -1,0 +1,29 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gallery
+  namespace: argocd
+
+  # Application을 삭제하면 Argo CD가 배포한 리소스(ALB · EBS 포함)도 함께 삭제한다
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+
+spec:
+  project: default
+
+  # Gallery 워크로드 manifests
+  source:
+    repoURL: https://github.com/kickscar-devops/gallery-eks.git
+    targetRevision: main
+    path: k8s/apps/gallery
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gallery
+
+  syncPolicy:
+    automated:
+      # Git에서 삭제한 리소스는 클러스터에서도 삭제한다
+      prune: true
+      # 클러스터에서 직접 변경한 내용은 Git 상태로 되돌린다
+      selfHeal: true
