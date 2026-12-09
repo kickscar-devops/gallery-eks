@@ -16,6 +16,9 @@ applications:
       repoURL: https://github.com/kickscar-devops/gallery-eks.git
       targetRevision: main
       path: k8s/argocd
+      directory:
+        # 이름이 .disabled.yaml로 끝나는 Application 정의는 동기화하지 않는다(일시 중지)
+        exclude: "*.disabled.yaml"
 
     # 자식 Application도 argocd Namespace에 생성된다
     destination:
