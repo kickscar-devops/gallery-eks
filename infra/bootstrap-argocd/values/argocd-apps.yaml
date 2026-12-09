@@ -1,0 +1,30 @@
+# Argo CD root Application — chart argo/argocd-apps 2.0.9
+# Terraform은 root 하나만 등록한다. 앱 · add-on의 Application은 Git(k8s/argocd/)에서 관리한다
+
+applications:
+  root:
+    namespace: argocd
+
+    # root를 삭제하면 자식 Application과, 자식이 배포한 리소스(ALB · EBS 포함)까지 함께 삭제한다
+    finalizers:
+      - resources-finalizer.argocd.argoproj.io
+
+    project: default
+
+    # Application manifests가 있는 디렉터리
+    source:
+      repoURL: https://github.com/kickscar-devops/gallery-eks.git
+      targetRevision: main
+      path: k8s/argocd
+
+    # 자식 Application도 argocd Namespace에 생성된다
+    destination:
+      server: https://kubernetes.default.svc
+      namespace: argocd
+
+    syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true
+        # 자식 Application이 0개인 상태도 정상으로 동기화한다. 기본값(false)이면 마지막 자식을 삭제하는 동기화를 차단한다
+        allowEmpty: true
