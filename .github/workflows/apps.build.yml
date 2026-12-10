@@ -4,10 +4,10 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
-    paths: ["apps/**", ".github/workflows/app.build.yml"]
+    paths: ["apps/**", ".github/workflows/apps.build.yml"]
   push:
     branches: [main]
-    paths: ["apps/**", ".github/workflows/app.build.yml"]
+    paths: ["apps/**", ".github/workflows/apps.build.yml"]
   workflow_dispatch:
 
 permissions:
@@ -95,3 +95,51 @@ jobs:
           provenance: false
           cache-from: type=gha,scope=${{ matrix.apps }}
           cache-to: type=gha,mode=max,scope=${{ matrix.apps }}
+
+  # push한 이미지 태그로 k8s/apps/{앱}/ 의 이미지를 변경하는 PR을 앱마다 생성한다. 병합하면 Argo CD가 배포한다
+  manifest:
+    needs: build
+    if: github.event_name != 'pull_request'
+
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        apps: [gallery]
+
+    permissions:
+      contents: write
+      pull-requests: write
+
+    env:
+      MANIFEST_DIR: k8s/apps/${{ matrix.apps }}
+      ECR_REPOSITORY: tf-core-gallery-eks-ecr-${{ matrix.apps }}
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # 앱의 manifests 중 이 앱의 ECR 이미지를 사용하는 줄만 태그를 변경한다
+      # 태그는 build 작업(metadata-action type=sha,format=short)과 같은 커밋 SHA 7자리다
+      - name: Update Image Tag
+        run: |
+          TAG="${GITHUB_SHA::7}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          sed -i -E "s|(image: .*/${ECR_REPOSITORY}):.*|\1:${TAG}|" "$MANIFEST_DIR"/*.yaml
+          git diff "$MANIFEST_DIR"
+      - name: Create Pull Request
+        run: |
+          if git diff --quiet "$MANIFEST_DIR"; then
+            echo "image tag is already ${TAG}"
+            exit 0
+          fi
+          BRANCH="deploy/${{ matrix.apps }}-${TAG}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -am "deploy: ${{ matrix.apps }} 이미지 ${TAG}"
+          git push origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" \
+            --title "deploy: ${{ matrix.apps }} 이미지 ${TAG}" \
+            --body "app build(${TAG})가 push한 이미지로 \`${MANIFEST_DIR}\` 의 \`${ECR_REPOSITORY}\` 이미지 태그를 변경한다. 병합하면 Argo CD가 배포한다."
