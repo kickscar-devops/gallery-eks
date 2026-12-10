@@ -1,0 +1,97 @@
+name: app build
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths: ["apps/**", ".github/workflows/app.build.yml"]
+  push:
+    branches: [main]
+    paths: ["apps/**", ".github/workflows/app.build.yml"]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: "ap-northeast-2"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    # 앱 목록. 앱을 추가하면 apps/{앱} · infra/shared 의 apps · 이 목록에 같은 이름을 추가한다
+    strategy:
+      matrix:
+        apps: [gallery]
+
+    # PR에서는 빌드만 검증하고, main에 병합되면 빌드한 이미지를 ECR에 push한다
+    env:
+      PUSH: ${{ github.event_name != 'pull_request' }}
+      APP_DIR: apps/${{ matrix.apps }}
+      # infra/shared 의 저장소 이름 {namespace}-ecr-{앱}
+      ECR_REPOSITORY: tf-core-gallery-eks-ecr-${{ matrix.apps }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # 앱의 manifests 중 이 앱의 ECR 이미지를 사용하는 줄만 태그를 변경한다
+      # 태그는 build 작업(metadata-action type=sha,format=short)과 같은 커밋 SHA 7자리다
+      - name: Update Image Tag
+        run: |
+          TAG="${GITHUB_SHA::7}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          sed -i -E "s|(image: .*/${ECR_REPOSITORY}):.*|\1:${TAG}|" "$MANIFEST_DIR"/*.yaml
+          git diff "$MANIFEST_DIR"
+      - name: Create Pull Request
+        run: |
+          if git diff --quiet "$MANIFEST_DIR"; then
+            echo "image tag is already ${TAG}"
+            exit 0
+          fi
+          BRANCH="deploy/${{ matrix.apps }}-${TAG}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -am "deploy: ${{ matrix.apps }} 이미지 ${TAG}"
+          git push origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" \
+            --title "deploy: ${{ matrix.apps }} 이미지 ${TAG}" \
+            --body "app build(${TAG})가 push한 이미지로 \`${MANIFEST_DIR}\` 의 \`${ECR_REPOSITORY}\` 이미지 태그를 변경한다. 병합하면 Argo CD가 배포한다."
+
+      - name: Configure AWS Credentials (OIDC)
+        if: env.PUSH == 'true'
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_IAMROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to ECR
+        id: ecr
+        if: env.PUSH == 'true'
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # 태그: 커밋 SHA 7자리, 레이블: OCI 표준(revision · source · created)
+      - name: Image Metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.ecr.outputs.registry || 'local' }}/${{ env.ECR_REPOSITORY }}
+          tags: type=sha,prefix=,format=short
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # 빌드 캐시는 앱마다 범위(scope)를 나눈다. 같은 범위를 사용하면 앱끼리 캐시를 덮어쓴다
+      - name: Build and Push
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ env.APP_DIR }}
+          push: ${{ env.PUSH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
+          cache-from: type=gha,scope=${{ matrix.apps }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.apps }}
