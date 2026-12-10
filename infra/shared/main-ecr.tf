@@ -1,5 +1,8 @@
+# 앱마다 저장소 하나
 resource "aws_ecr_repository" "this" {
-  name = "${local.namespace}-ecr-${local.ecr.name}"
+  for_each = toset(local.apps)
+
+  name = "${local.namespace}-ecr-${each.key}"
 
   image_tag_mutability = local.ecr.image_tag_mutability
   force_delete         = local.ecr.force_delete
@@ -9,12 +12,14 @@ resource "aws_ecr_repository" "this" {
   }
 
   tags = {
-    Name = "${local.namespace}-ecr-${local.ecr.name}"
+    Name = "${local.namespace}-ecr-${each.key}"
   }
 }
 
 resource "aws_ecr_lifecycle_policy" "this" {
-  repository = aws_ecr_repository.this.name
+  for_each = aws_ecr_repository.this
+
+  repository = each.value.name
 
   policy = jsonencode({
     rules = [{
