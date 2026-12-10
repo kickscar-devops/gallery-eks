@@ -4,10 +4,10 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
-    paths: ["app/**", ".github/workflows/app.build.yml"]
+    paths: ["apps/**", ".github/workflows/app.build.yml"]
   push:
     branches: [main]
-    paths: ["app/**", ".github/workflows/app.build.yml"]
+    paths: ["apps/**", ".github/workflows/app.build.yml"]
   workflow_dispatch:
 
 permissions:
@@ -16,16 +16,22 @@ permissions:
 
 env:
   AWS_REGION: "ap-northeast-2"
-  ECR_REPOSITORY: "tf-core-gallery-eks-ecr-app"
-  APP_DIR: "app"
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
+    # 앱 목록. 앱을 추가하면 apps/{앱} · infra/shared 의 apps · 이 목록에 같은 이름을 추가한다
+    strategy:
+      matrix:
+        apps: [gallery]
+
     # PR에서는 빌드만 검증하고, main에 병합되면 빌드한 이미지를 ECR에 push한다
     env:
       PUSH: ${{ github.event_name != 'pull_request' }}
+      APP_DIR: apps/${{ matrix.apps }}
+      # infra/shared 의 저장소 이름 {namespace}-ecr-{앱}
+      ECR_REPOSITORY: tf-core-gallery-eks-ecr-${{ matrix.apps }}
 
     steps:
       - name: Checkout
@@ -54,6 +60,7 @@ jobs:
       - name: Setup Buildx
         uses: docker/setup-buildx-action@v4
 
+      # 빌드 캐시는 앱마다 범위(scope)를 나눈다. 같은 범위를 사용하면 앱끼리 캐시를 덮어쓴다
       - name: Build and Push
         uses: docker/build-push-action@v7
         with:
@@ -62,5 +69,5 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           provenance: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.apps }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.apps }}
