@@ -1,4 +1,4 @@
-name: app build
+name: apps build
 
 on:
   pull_request:
