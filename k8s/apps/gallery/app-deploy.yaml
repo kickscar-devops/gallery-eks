@@ -35,7 +35,7 @@ spec:
       containers:
       - name: gallery
          # ECR 저장소 주소와 11.02에서 push한 태그로 수정한다
-        image: 865509656639.dkr.ecr.ap-northeast-2.amazonaws.com/tf-core-gallery-eks-ecr-gallery:c7502c9
+        image: 865509656639.dkr.ecr.ap-northeast-2.amazonaws.com/tf-core-gallery-eks-ecr-gallery:8494487
         ports:
         - containerPort: 8080
 
