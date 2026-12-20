@@ -1,0 +1,4 @@
+gallery: container@v2.0.0
+source: https://github.com/kickscar/learning-series/tree/gallery-container-v2.0.0/Container/Workloads/gallery-spring-boot
+path: apps/gallery
+local-changes: README.md 제외
